@@ -64,5 +64,5 @@ Start searches here before scanning the repo.
   - Adapter & service: `backend/src/main/java/com/autoheal/infra/github/GitHubRestRepoHygieneClient.java`, `backend/src/main/java/com/autoheal/service/DemoRepoHygieneService.java`
 - **Evaluation Harness & CLI (`PRD §7`):**
   - Models: `backend/src/main/java/com/autoheal/domain/{EvalBugCase,EvalConfig,EvalCaseOutcome,EvalSuiteResult}.java`
-  - Services & CLI: `backend/src/main/java/com/autoheal/service/{EvalHarnessService,EvalReportFormatter}.java`, `backend/src/main/java/com/autoheal/api/AutoHealEvalRunner.java`, `eval-corpus/bugs.json`
+  - Services & CLI: `backend/src/main/java/com/autoheal/service/{EvalHarnessService,EvalReportFormatter}.java`, `backend/src/main/java/com/autoheal/api/AutoHealEvalRunner.java`, `eval-corpus/bugs.json` (15 bugs across 7 categories), `demo-service/eval-patches/*.patch`, `eval-results/benchmark-report.{md,json}`
 - **Root Documentation:** `README.md` (architecture, security invariants, quickstart, webhook setup, eval CLI, production deploy).
