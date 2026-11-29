@@ -13,6 +13,7 @@ import com.autoheal.domain.EvalSuiteResult;
 import com.autoheal.domain.HealingContext;
 import com.autoheal.domain.HealingResult;
 import com.autoheal.domain.IncidentMemoryEntry;
+import com.autoheal.domain.LlmException;
 import com.autoheal.domain.SandboxRequest;
 import com.autoheal.domain.SandboxResult;
 import com.autoheal.domain.SandboxRunner;
@@ -28,10 +29,14 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 @Service
 public class EvalHarnessService {
+
+  private static final Logger logger = LoggerFactory.getLogger(EvalHarnessService.class);
 
   private final WorkspaceManager workspaceManager;
   private final SandboxRunner sandboxRunner;
@@ -141,9 +146,23 @@ public class EvalHarnessService {
 
   public EvalSuiteResult runSuite(List<EvalBugCase> corpus, EvalConfig config, int repeatCount) {
     List<EvalCaseOutcome> outcomes = new ArrayList<>();
+    int totalRuns = corpus.size() * repeatCount;
+    int index = 0;
     for (int run = 0; run < repeatCount; run++) {
       for (EvalBugCase bug : corpus) {
-        outcomes.add(runSingleCase(bug, config));
+        index++;
+        EvalCaseOutcome outcome = runSingleCase(bug, config);
+        outcomes.add(outcome);
+        logger.info(
+            "[{}/{}] {} | {} -> {} (attempts={}, {}ms, ${})",
+            index,
+            totalRuns,
+            config.label(),
+            bug.id(),
+            outcome.verified() ? "VERIFIED" : outcome.failureReason(),
+            outcome.attemptsUsed(),
+            outcome.durationMs(),
+            outcome.costUsd().toPlainString());
       }
     }
     return aggregate(config, outcomes);
@@ -169,19 +188,33 @@ public class EvalHarnessService {
 
       HealingContext context =
           new HealingContext(workspace.directory(), log, baselineReport, recentDiffs, matches);
-      HealingResult result = healingService.heal(context, config.maxAttempts(), line -> {});
-      long durationMs = Math.max(0L, System.currentTimeMillis() - startedMs);
+      try {
+        HealingResult result = healingService.heal(context, config.maxAttempts(), line -> {});
+        long durationMs = Math.max(0L, System.currentTimeMillis() - startedMs);
 
-      String failureReason = result.succeeded() ? null : classifyFailure(result);
-      return new EvalCaseOutcome(
-          bug.id(),
-          bug.category(),
-          result.succeeded(),
-          result.attempts().size(),
-          failureReason,
-          log.reductionPercent(),
-          durationMs,
-          result.totalCostUsd());
+        String failureReason = result.succeeded() ? null : classifyFailure(result);
+        return new EvalCaseOutcome(
+            bug.id(),
+            bug.category(),
+            result.succeeded(),
+            result.attempts().size(),
+            failureReason,
+            log.reductionPercent(),
+            durationMs,
+            result.totalCostUsd());
+      } catch (LlmException e) {
+        long durationMs = Math.max(0L, System.currentTimeMillis() - startedMs);
+        logger.warn("Eval case {} failed with LLM error: {}", bug.id(), e.getMessage());
+        return new EvalCaseOutcome(
+            bug.id(),
+            bug.category(),
+            false,
+            0,
+            "LLM_ERROR",
+            log.reductionPercent(),
+            durationMs,
+            BigDecimal.ZERO);
+      }
     }
   }
 

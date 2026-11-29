@@ -1,0 +1,14 @@
+--- a/src/main/java/com/autoheal/demo/eval/CsvRowCodec.java
++++ b/src/main/java/com/autoheal/demo/eval/CsvRowCodec.java
+@@ -13,10 +13,6 @@
+     if (raw == null) {
+       return "";
+     }
+-    boolean needsQuotes = raw.contains(",") || raw.contains("\"") || raw.contains("\n");
+-    if (!needsQuotes) {
+-      return raw;
+-    }
+-    return "\"" + raw.replace("\"", "\"\"") + "\"";
++    return raw;
+   }
+ }

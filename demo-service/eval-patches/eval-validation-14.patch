@@ -1,0 +1,13 @@
+--- a/src/main/java/com/autoheal/demo/eval/CouponValidator.java
++++ b/src/main/java/com/autoheal/demo/eval/CouponValidator.java
+@@ -10,9 +10,6 @@
+     if (coupon == null || coupon.code() == null || coupon.code().isBlank()) {
+       return false;
+     }
+-    if (coupon.discountPercent() <= 0 || coupon.discountPercent() > 100) {
+-      return false;
+-    }
+-    return coupon.expiresAt() != null && now.isBefore(coupon.expiresAt());
++    return coupon.expiresAt() != null && !now.isAfter(coupon.expiresAt());
+   }
+ }

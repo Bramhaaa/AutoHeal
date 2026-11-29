@@ -29,6 +29,16 @@ for patch in "$DEMO_DIR"/scenarios/*.patch; do
   git commit -q -m "bug: introduce $scenario"
 done
 
+if [ -d "$DEMO_DIR/eval-patches" ]; then
+  for patch in "$DEMO_DIR"/eval-patches/*.patch; do
+    bug="$(basename "$patch" .patch)"
+    git checkout -q -b "eval/$bug" main
+    git apply "$patch"
+    git add -A
+    git commit -q -m "bug: introduce $bug"
+  done
+fi
+
 git checkout -q main
 echo "Created standalone demo repo at $TARGET_DIR with branches:"
 git branch --list

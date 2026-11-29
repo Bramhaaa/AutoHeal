@@ -1,0 +1,11 @@
+--- a/src/main/java/com/autoheal/demo/eval/RateWindowLimiter.java
++++ b/src/main/java/com/autoheal/demo/eval/RateWindowLimiter.java
+@@ -13,7 +13,7 @@
+   }
+ 
+   public boolean tryAcquire() {
+-    if (currentCount >= maxRequests) {
++    if (currentCount > maxRequests) {
+       return false;
+     }
+     currentCount++;

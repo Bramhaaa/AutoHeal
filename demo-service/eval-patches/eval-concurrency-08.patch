@@ -1,0 +1,26 @@
+--- a/src/main/java/com/autoheal/demo/eval/MetricsCounterRegistry.java
++++ b/src/main/java/com/autoheal/demo/eval/MetricsCounterRegistry.java
+@@ -1,18 +1,18 @@
+ package com.autoheal.demo.eval;
+ 
++import java.util.Map;
+ import java.util.concurrent.ConcurrentHashMap;
+-import java.util.concurrent.atomic.AtomicLong;
+ 
+ public class MetricsCounterRegistry {
+ 
+-  private final ConcurrentHashMap<String, AtomicLong> counters = new ConcurrentHashMap<>();
++  private final Map<String, Long> counters = new ConcurrentHashMap<>();
+ 
+   public void increment(String metricName) {
+-    counters.computeIfAbsent(metricName, k -> new AtomicLong(0)).incrementAndGet();
++    long current = counters.getOrDefault(metricName, 0L);
++    counters.put(metricName, current + 1L);
+   }
+ 
+   public long getCount(String metricName) {
+-    AtomicLong counter = counters.get(metricName);
+-    return counter == null ? 0L : counter.get();
++    return counters.getOrDefault(metricName, 0L);
+   }
+ }

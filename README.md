@@ -144,7 +144,21 @@ cp .env.example .env   # add GEMINI_API_KEY and set FRONTEND_ORIGIN=http://local
 
 ## Evaluation Harness (`autoheal-eval`)
 
-Run the real healing pipeline (without PR creation) across all 4 PRD §7 ablations (**Full**, **No RAG**, **Single-Shot**, **Raw Logs**) with `repeatCount` repeatability, write Markdown + JSON reports, and persist directly to `benchmark_reports` for the UI's **Benchmarks** tab:
+[`eval-corpus/bugs.json`](eval-corpus/bugs.json) defines **15 deterministic Java 21 / Spring Boot bugs** across 7 categories (`NPE`, `BOUNDARY`, `CONCURRENCY`, `JPA_SQL`, `SERIALIZATION`, `VALIDATION`, `LOGIC`) on dedicated `eval/*` branches in [`Bramhaaa/autoheal-demo-service`](https://github.com/Bramhaaa/autoheal-demo-service) (completely separate from the 4 Playground scenarios).
+
+### Measured Benchmark Results (`gemini-2.5-flash`, `Full` Pipeline)
+
+| Metric | Measured (`13/15` before Free-Tier 20 req/day cap) | Target (`PRD §7`) |
+| --- | ---: | ---: |
+| **Fix Rate @1 Attempt** | **76.9%** (`10 / 13`) | Report actual |
+| **Fix Rate @3 Attempts** | **84.6%** (`11 / 13`, incl. Attempt-2 self-correction on `eval-concurrency-08`) | Report actual |
+| **Median / p90 Duration** | **27.8 s / 47.6 s** | Median < 60 s |
+| **Mean Cost per Run** | **$0.0020** | < $0.05 |
+| **Failure Taxonomy** | `TEST_FAILURE` (1), `COMPILE_ERROR` (1) | Honest breakdown |
+
+Full per-bug log and category breakdown: [`eval-results/benchmark-report.md`](eval-results/benchmark-report.md). *(Ablations 2–4 — No RAG, Single-Shot, Raw Logs — require a Tier-1 Gemini key beyond the 20 req/day Free Tier limit.)*
+
+Run the real healing pipeline (without PR creation) across all 4 PRD §7 ablations (**Full**, **No RAG**, **Single-Shot**, **Raw Logs**), write Markdown + JSON reports, and persist directly to `benchmark_reports` for the UI's **Benchmarks** tab:
 
 ```bash
 java -jar backend/target/autoheal-backend-0.1.0-SNAPSHOT.jar \

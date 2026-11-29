@@ -1,0 +1,29 @@
+{
+  "reportId": "2026-11-29-gemini-2.5-flash",
+  "generatedAt": "2026-11-29T12:46:00Z",
+  "totalBugs": 13,
+  "passAt1Rate": 0.7692,
+  "passAt3Rate": 0.8462,
+  "medianDurationMs": 27809,
+  "p90DurationMs": 47621,
+  "meanCostUsd": 0.001970,
+  "ablations": [
+    {
+      "label": "Full (RAG + 3 attempts + distiller) [13/15 before free-tier cap]",
+      "passAt1Rate": 0.7692,
+      "passAt3Rate": 0.8462,
+      "medianDurationMs": 27809,
+      "meanCostUsd": 0.001970
+    }
+  ],
+  "failureTaxonomy": [
+    {
+      "reason": "TEST_FAILURE",
+      "count": 1
+    },
+    {
+      "reason": "COMPILE_ERROR",
+      "count": 1
+    }
+  ]
+}
