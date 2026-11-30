@@ -353,6 +353,41 @@ class AgenticHealingServiceTest {
             "ATTEMPT_DONE:1:VERIFIED");
   }
 
+  @Test
+  void createsAttemptWorkspaceInsideSameParentDirectoryForDockerBindMountParity() {
+    ScriptedLlmClient llm =
+        new ScriptedLlmClient(
+            List.of(
+                turn(
+                    new LlmToolCall.ProposePatchCall(
+                        new PatchProposal(
+                            List.of(
+                                new SearchReplaceEdit(
+                                    "src/main/java/com/demo/PaymentService.java",
+                                    "return 100 - discount;",
+                                    "return 100 - (discount == null ? 0 : discount);")),
+                            List.of(),
+                            "Guard against null discount")),
+                    200,
+                    60,
+                    "0.000250")));
+
+    List<Path> sandboxWorkspaceDirs = new ArrayList<>();
+    SandboxRunner capturingSandbox =
+        (request, onLine) -> {
+          sandboxWorkspaceDirs.add(request.workspaceDir());
+          writeSurefireReport(request.workspaceDir(), 2, 0, 0, true);
+          return new SandboxResult(0, false, 800L, List.of("[INFO] BUILD SUCCESS"));
+        };
+
+    HealingResult result = createService(llm, capturingSandbox).heal(context, line -> {});
+
+    assertThat(result.succeeded()).isTrue();
+    assertThat(sandboxWorkspaceDirs).hasSize(1);
+    assertThat(sandboxWorkspaceDirs.get(0).toAbsolutePath().normalize().getParent())
+        .isEqualTo(workspace.toAbsolutePath().normalize().getParent());
+  }
+
   private AgenticHealingService createService(LlmClient llm, SandboxRunner sandboxRunner) {
     return new AgenticHealingService(
         llm, workspaceTools, policy, patchApplier, sandboxRunner, surefireParser, logDistiller);

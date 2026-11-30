@@ -354,7 +354,11 @@ public class AgenticHealingService {
 
   private Path copyCleanWorkspace(Path sourceRoot) {
     try {
-      Path targetRoot = Files.createTempDirectory("autoheal-attempt-");
+      Path parent = sourceRoot.toAbsolutePath().normalize().getParent();
+      Path targetRoot =
+          (parent != null && Files.isDirectory(parent))
+              ? Files.createTempDirectory(parent, "autoheal-attempt-")
+              : Files.createTempDirectory("autoheal-attempt-");
       Files.walkFileTree(
           sourceRoot,
           new SimpleFileVisitor<>() {
