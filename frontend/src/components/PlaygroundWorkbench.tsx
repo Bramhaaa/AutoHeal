@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { ActivityTimeline } from "@/components/ActivityTimeline";
 import { LiveTerminal } from "@/components/LiveTerminal";
 import { PatchDiffViewer } from "@/components/PatchDiffViewer";
 import { PipelineVisualizer } from "@/components/PipelineVisualizer";
@@ -15,7 +16,7 @@ import {
 } from "@/lib/api";
 import type { IncidentRunResponse, RunMode, ScenarioResponse } from "@/lib/types";
 
-type EvidenceTab = "terminal" | "diff";
+type EvidenceTab = "timeline" | "terminal" | "diff";
 
 export function PlaygroundWorkbench() {
   const [scenarios, setScenarios] = useState<ScenarioResponse[]>([]);
@@ -30,7 +31,7 @@ export function PlaygroundWorkbench() {
   const [activeIsReplay, setActiveIsReplay] = useState(false);
 
   const [completedRun, setCompletedRun] = useState<IncidentRunResponse | null>(null);
-  const [activeTab, setActiveTab] = useState<EvidenceTab>("terminal");
+  const [activeTab, setActiveTab] = useState<EvidenceTab>("timeline");
   const [submitting, setSubmitting] = useState(false);
   const [triggerError, setTriggerError] = useState<{
     message: string;
@@ -71,7 +72,7 @@ export function PlaygroundWorkbench() {
         }
       })
       .catch(() => {
-        // Keep terminal state visible if final detail fetch fails transiently.
+        // Keep timeline/terminal state visible if final detail fetch fails transiently.
       });
   }, []);
 
@@ -88,7 +89,7 @@ export function PlaygroundWorkbench() {
       setSubmitting(true);
       setTriggerError(null);
       setCompletedRun(null);
-      setActiveTab("terminal");
+      setActiveTab("timeline");
 
       try {
         const res = await triggerSimulation({
@@ -136,8 +137,9 @@ export function PlaygroundWorkbench() {
             Live Incident Playground
           </h1>
           <p className="text-sm text-[var(--ink-secondary)] mt-1 max-w-2xl">
-            Trigger a real Java/Spring failure, stream Maven output from an isolated
-            Docker sandbox, and inspect the verified patch diff before any Draft PR opens.
+            Trigger a real Java/Spring failure, follow every diagnostic step and tool call
+            live from an isolated Docker sandbox, and inspect the verified patch diff before
+            any Draft PR opens.
           </p>
         </div>
       </div>
@@ -166,6 +168,8 @@ export function PlaygroundWorkbench() {
             queuePosition={stream.queuePosition}
             isReplay={stream.isReplay}
             reductionPercent={stream.reductionPercent}
+            startedAtMs={stream.startedAtMs}
+            narration={stream.narration}
           />
 
           {completedRun && <RunSummaryBar run={completedRun} />}
@@ -176,6 +180,24 @@ export function PlaygroundWorkbench() {
               aria-label="Run evidence"
               className="flex items-center border-b border-[var(--border-hairline)]"
             >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === "timeline"}
+                onClick={() => setActiveTab("timeline")}
+                className={`px-4 py-2 text-xs font-display font-semibold border-b-2 transition-colors cursor-pointer flex items-center gap-2 ${
+                  activeTab === "timeline"
+                    ? "border-[var(--signal-cobalt)] text-[var(--ink-primary)]"
+                    : "border-transparent text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                }`}
+              >
+                <span>Activity timeline</span>
+                {stream.activityItems.length > 0 && (
+                  <span className="font-mono text-[10px] px-1.5 py-0.2 bg-[var(--surface-muted)] text-[var(--ink-secondary)]">
+                    {stream.activityItems.length}
+                  </span>
+                )}
+              </button>
               <button
                 type="button"
                 role="tab"
@@ -207,7 +229,12 @@ export function PlaygroundWorkbench() {
               </button>
             </div>
 
-            {activeTab === "terminal" ? (
+            {activeTab === "timeline" ? (
+              <ActivityTimeline
+                items={stream.activityItems}
+                isStreaming={isStreaming}
+              />
+            ) : activeTab === "terminal" ? (
               <LiveTerminal
                 entries={stream.terminalEntries}
                 isStreaming={isStreaming}

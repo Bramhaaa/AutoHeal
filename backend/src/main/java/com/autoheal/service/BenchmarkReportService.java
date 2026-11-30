@@ -59,6 +59,18 @@ public class BenchmarkReportService {
     return repository.save(model, configJson, resultsJson, createdAt);
   }
 
+  public boolean seedIfEmpty(String model, Map<String, Object> config, BenchmarkSummary summary) {
+    Objects.requireNonNull(model, "model must not be null");
+    Objects.requireNonNull(config, "config must not be null");
+    Objects.requireNonNull(summary, "summary must not be null");
+    if (repository.findLatest().isPresent()) {
+      return false;
+    }
+    Instant createdAt = summary.generatedAt() != null ? summary.generatedAt() : Instant.now();
+    saveReport(model, config, summary, createdAt);
+    return true;
+  }
+
   private BenchmarkSummary readSummary(String resultsJson) {
     try {
       return objectMapper.readValue(resultsJson, BenchmarkSummary.class);

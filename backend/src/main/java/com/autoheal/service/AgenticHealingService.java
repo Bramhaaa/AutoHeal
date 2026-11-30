@@ -5,6 +5,7 @@ import com.autoheal.domain.AttemptOutcome;
 import com.autoheal.domain.AttemptRecord;
 import com.autoheal.domain.DistilledLog;
 import com.autoheal.domain.HealingContext;
+import com.autoheal.domain.HealingProgressListener;
 import com.autoheal.domain.HealingResult;
 import com.autoheal.domain.LlmClient;
 import com.autoheal.domain.LlmMessage;
@@ -77,13 +78,22 @@ public class AgenticHealingService {
   }
 
   public HealingResult heal(HealingContext context, Consumer<String> onSandboxLine) {
-    return heal(context, MAX_ATTEMPTS, onSandboxLine);
+    return heal(context, MAX_ATTEMPTS, onSandboxLine, HealingProgressListener.NOOP);
   }
 
   public HealingResult heal(
       HealingContext context, int maxAttempts, Consumer<String> onSandboxLine) {
+    return heal(context, maxAttempts, onSandboxLine, HealingProgressListener.NOOP);
+  }
+
+  public HealingResult heal(
+      HealingContext context,
+      int maxAttempts,
+      Consumer<String> onSandboxLine,
+      HealingProgressListener listener) {
     Objects.requireNonNull(context, "context must not be null");
     Objects.requireNonNull(onSandboxLine, "onSandboxLine must not be null");
+    Objects.requireNonNull(listener, "listener must not be null");
     if (maxAttempts < 1 || maxAttempts > MAX_ATTEMPTS) {
       throw new IllegalArgumentException(
           "maxAttempts must be between 1 and " + MAX_ATTEMPTS + ", got: " + maxAttempts);
@@ -97,22 +107,31 @@ public class AgenticHealingService {
     List<LlmUsage> llmCalls = new ArrayList<>();
 
     for (int attemptNo = 1; attemptNo <= maxAttempts; attemptNo++) {
-      PatchProposal proposal = runToolLoop(context.workspaceRoot(), conversation, llmCalls);
+      listener.onAttemptStarted(attemptNo, maxAttempts);
+      PatchProposal proposal =
+          runToolLoop(attemptNo, context.workspaceRoot(), conversation, llmCalls, listener);
       if (proposal == null) {
         String feedback =
             "Reached maximum of "
                 + MAX_TOOL_CALLS_PER_ATTEMPT
                 + " tool calls without calling propose_patch.";
-        attempts.add(
+        AttemptRecord record =
             new AttemptRecord(
-                attemptNo, AttemptOutcome.TOOL_LIMIT_EXCEEDED, "", -1, 0, 0, 0L, feedback));
+                attemptNo, AttemptOutcome.TOOL_LIMIT_EXCEEDED, "", -1, 0, 0, 0L, feedback);
+        attempts.add(record);
+        listener.onAttemptCompleted(record);
         conversation.add(new LlmMessage(Role.USER, feedback + " Submit a patch now."));
         continue;
       }
 
-      ProposalEvaluation evaluation = evaluateProposal(attemptNo, context, proposal, onSandboxLine);
+      List<String> touchedFiles = collectTouchedFiles(proposal);
+      listener.onPatchProposed(attemptNo, proposal.rootCauseSummary(), touchedFiles);
+
+      ProposalEvaluation evaluation =
+          evaluateProposal(attemptNo, context, proposal, onSandboxLine, listener);
       AttemptRecord record = evaluation.record();
       attempts.add(record);
+      listener.onAttemptCompleted(record);
       if (record.outcome() == AttemptOutcome.VERIFIED) {
         AppliedPatch applied = evaluation.appliedPatch();
         return HealingResult.succeeded(
@@ -140,7 +159,11 @@ public class AgenticHealingService {
   }
 
   private PatchProposal runToolLoop(
-      Path workspaceRoot, List<LlmMessage> conversation, List<LlmUsage> llmCalls) {
+      int attemptNo,
+      Path workspaceRoot,
+      List<LlmMessage> conversation,
+      List<LlmUsage> llmCalls,
+      HealingProgressListener listener) {
     for (int step = 0; step < MAX_TOOL_CALLS_PER_ATTEMPT; step++) {
       LlmTurnResponse turn = llmClient.nextAction(List.copyOf(conversation));
       llmCalls.add(turn.usage());
@@ -155,11 +178,48 @@ public class AgenticHealingService {
       if (toolCall instanceof LlmToolCall.ProposePatchCall propose) {
         return propose.proposal();
       }
+      listener.onToolCall(
+          attemptNo,
+          step + 1,
+          toolName(toolCall),
+          summarizeToolCall(toolCall),
+          turn.usage().latencyMs());
       conversation.add(new LlmMessage(Role.ASSISTANT, "Calling " + describeToolCall(toolCall)));
       String toolOutput = executeReadTool(workspaceRoot, toolCall);
       conversation.add(new LlmMessage(Role.TOOL, toolOutput));
     }
     return null;
+  }
+
+  private static String toolName(LlmToolCall toolCall) {
+    return switch (toolCall) {
+      case LlmToolCall.ListFilesCall ignored -> "list_files";
+      case LlmToolCall.ReadFileCall ignored -> "read_file";
+      case LlmToolCall.SearchCodeCall ignored -> "search_code";
+      case LlmToolCall.ProposePatchCall ignored -> "propose_patch";
+    };
+  }
+
+  private static String summarizeToolCall(LlmToolCall toolCall) {
+    return switch (toolCall) {
+      case LlmToolCall.ListFilesCall c ->
+          (c.dir().isBlank() ? "." : c.dir()) + (c.glob().isBlank() ? "" : " (" + c.glob() + ")");
+      case LlmToolCall.ReadFileCall c ->
+          c.path() + " (lines " + c.startLine() + "-" + c.endLine() + ")";
+      case LlmToolCall.SearchCodeCall c ->
+          "\"" + c.query() + "\"" + (c.glob().isBlank() ? "" : " in " + c.glob());
+      case LlmToolCall.ProposePatchCall c -> c.proposal().edits().size() + " edit(s)";
+    };
+  }
+
+  private static List<String> collectTouchedFiles(PatchProposal proposal) {
+    List<String> files = new ArrayList<>();
+    proposal.edits().stream().map(e -> e.file()).distinct().forEach(files::add);
+    proposal.newTestFiles().stream()
+        .map(t -> t.path())
+        .filter(path -> !files.contains(path))
+        .forEach(files::add);
+    return List.copyOf(files);
   }
 
   private static String describeToolCall(LlmToolCall toolCall) {
@@ -204,22 +264,18 @@ public class AgenticHealingService {
       int attemptNo,
       HealingContext context,
       PatchProposal proposal,
-      Consumer<String> onSandboxLine) {
+      Consumer<String> onSandboxLine,
+      HealingProgressListener listener) {
     Path attemptWorkspace = copyCleanWorkspace(context.workspaceRoot());
     try {
       PolicyValidationResult policyResult =
           integrityPolicy.validatePatch(attemptWorkspace, proposal);
       if (!policyResult.allowed()) {
+        String violations = String.join("; ", policyResult.violations());
+        listener.onPatchRejected(attemptNo, AttemptOutcome.POLICY_VIOLATION.name(), violations);
         return new ProposalEvaluation(
             new AttemptRecord(
-                attemptNo,
-                AttemptOutcome.POLICY_VIOLATION,
-                "",
-                -1,
-                0,
-                0,
-                0L,
-                String.join("; ", policyResult.violations())),
+                attemptNo, AttemptOutcome.POLICY_VIOLATION, "", -1, 0, 0, 0L, violations),
             null);
       }
 
@@ -227,12 +283,14 @@ public class AgenticHealingService {
       try {
         applied = patchApplier.apply(attemptWorkspace, proposal);
       } catch (PatchApplyException | PathTraversalException e) {
+        listener.onPatchRejected(attemptNo, AttemptOutcome.APPLY_ERROR.name(), e.getMessage());
         return new ProposalEvaluation(
             new AttemptRecord(
                 attemptNo, AttemptOutcome.APPLY_ERROR, "", -1, 0, 0, 0L, e.getMessage()),
             null);
       }
 
+      listener.onSandboxVerifyStarted(attemptNo);
       SandboxResult sandbox =
           sandboxRunner.runTests(
               new SandboxRequest(attemptWorkspace, SandboxRequest.DEFAULT_TIMEOUT), onSandboxLine);

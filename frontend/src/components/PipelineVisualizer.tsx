@@ -1,6 +1,7 @@
 "use client";
 
-import type { StreamConnectionState } from "@/hooks/useIncidentStream";
+import { useEffect, useState } from "react";
+import type { LiveNarration, StreamConnectionState } from "@/hooks/useIncidentStream";
 import type { IncidentStage } from "@/lib/types";
 
 interface PipelineVisualizerProps {
@@ -10,6 +11,8 @@ interface PipelineVisualizerProps {
   queuePosition: number | null;
   isReplay: boolean;
   reductionPercent: number | null;
+  startedAtMs: number | null;
+  narration: LiveNarration;
 }
 
 const PIPELINE_STEPS: readonly {
@@ -33,6 +36,12 @@ const STAGE_ORDER: Record<IncidentStage, number> = {
   PR_OPENED: 5,
 };
 
+function formatElapsed(seconds: number): string {
+  const mins = Math.floor(seconds / 60);
+  const secs = Math.floor(seconds % 60);
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
 export function PipelineVisualizer({
   currentStage,
   connectionState,
@@ -40,15 +49,52 @@ export function PipelineVisualizer({
   queuePosition,
   isReplay,
   reductionPercent,
+  startedAtMs,
+  narration,
 }: PipelineVisualizerProps) {
   const currentRank = currentStage ? STAGE_ORDER[currentStage] : -1;
+  const isActiveRun =
+    connectionState === "connecting" ||
+    connectionState === "streaming" ||
+    connectionState === "reconnecting";
+
+  const [elapsedSec, setElapsedSec] = useState(0);
+
+  useEffect(() => {
+    if (!startedAtMs) {
+      setElapsedSec(0);
+      return;
+    }
+    setElapsedSec(Math.max(0, (Date.now() - startedAtMs) / 1000));
+    if (!isActiveRun) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setElapsedSec(Math.max(0, (Date.now() - startedAtMs) / 1000));
+    }, 500);
+    return () => window.clearInterval(timer);
+  }, [startedAtMs, isActiveRun]);
+
+  let narrationBannerClasses =
+    "border-[var(--border-hairline)] bg-[var(--surface-canvas)]";
+  let dotClasses = "bg-slate-400";
+  if (isActiveRun) {
+    narrationBannerClasses = "border-blue-200 bg-blue-50/60";
+    dotClasses = "bg-[var(--signal-cobalt)] animate-pulse";
+  } else if (connectionState === "completed") {
+    narrationBannerClasses = "border-emerald-200 bg-emerald-50/60";
+    dotClasses = "bg-[var(--signal-emerald)]";
+  } else if (connectionState === "failed") {
+    narrationBannerClasses = "border-red-200 bg-red-50/60";
+    dotClasses = "bg-[var(--signal-crimson)]";
+  }
 
   return (
     <section
       aria-label="Pipeline progress"
-      className="bg-[var(--surface-panel)] border border-[var(--border-hairline)] p-4"
+      className="bg-[var(--surface-panel)] border border-[var(--border-hairline)] p-4 space-y-3.5"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2.5">
           <h2 className="font-display font-semibold text-sm text-[var(--ink-primary)]">
             Healing pipeline
@@ -75,17 +121,24 @@ export function PipelineVisualizer({
           )}
         </div>
 
-        <div className="text-xs font-mono text-[var(--ink-secondary)]">
-          {connectionState === "idle" && "Ready"}
-          {connectionState === "connecting" && "Connecting SSE..."}
-          {connectionState === "streaming" && "Streaming live"}
-          {connectionState === "reconnecting" && "Reconnecting..."}
-          {connectionState === "completed" && (
-            <span className="text-[var(--signal-emerald)] font-semibold">Verified green</span>
+        <div className="flex items-center gap-3 text-xs font-mono text-[var(--ink-secondary)]">
+          {startedAtMs !== null && (
+            <span aria-label="Elapsed time" className="text-[var(--ink-primary)]">
+              {formatElapsed(elapsedSec)}
+            </span>
           )}
-          {connectionState === "failed" && (
-            <span className="text-[var(--signal-crimson)] font-semibold">Failed</span>
-          )}
+          <span>
+            {connectionState === "idle" && "Ready"}
+            {connectionState === "connecting" && "Connecting SSE..."}
+            {connectionState === "streaming" && "Streaming live"}
+            {connectionState === "reconnecting" && "Reconnecting..."}
+            {connectionState === "completed" && (
+              <span className="text-[var(--signal-emerald)] font-semibold">Verified green</span>
+            )}
+            {connectionState === "failed" && (
+              <span className="text-[var(--signal-crimson)] font-semibold">Failed</span>
+            )}
+          </span>
         </div>
       </div>
 
@@ -145,6 +198,25 @@ export function PipelineVisualizer({
           );
         })}
       </ol>
+
+      <div
+        data-testid="live-narration"
+        aria-live="polite"
+        className={`border px-3.5 py-2.5 flex items-start gap-2.5 ${narrationBannerClasses}`}
+      >
+        <span
+          aria-hidden="true"
+          className={`mt-1.5 w-2 h-2 rounded-full shrink-0 ${dotClasses}`}
+        />
+        <div className="min-w-0">
+          <p className="font-display font-semibold text-xs text-[var(--ink-primary)]">
+            {narration.headline}
+          </p>
+          <p className="text-xs text-[var(--ink-secondary)] mt-0.5 leading-relaxed">
+            {narration.explanation}
+          </p>
+        </div>
+      </div>
     </section>
   );
 }

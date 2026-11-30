@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo, useState } from "react";
 import type { RunMode, ScenarioResponse } from "@/lib/types";
 
 interface ScenarioSelectorProps {
@@ -20,6 +21,8 @@ interface ScenarioSelectorProps {
   onRetryLoad: () => void;
 }
 
+const ALL_CATEGORY = "All";
+
 export function ScenarioSelector({
   scenarios,
   loading,
@@ -34,6 +37,25 @@ export function ScenarioSelector({
   onSwitchToReplayAndRun,
   onRetryLoad,
 }: ScenarioSelectorProps) {
+  const [selectedCategory, setSelectedCategory] = useState<string>(ALL_CATEGORY);
+
+  const categories = useMemo(() => {
+    const seen = new Set<string>();
+    for (const scenario of scenarios) {
+      if (scenario.category) {
+        seen.add(scenario.category);
+      }
+    }
+    return [ALL_CATEGORY, ...Array.from(seen)];
+  }, [scenarios]);
+
+  const filteredScenarios = useMemo(() => {
+    if (selectedCategory === ALL_CATEGORY) {
+      return scenarios;
+    }
+    return scenarios.filter((s) => s.category === selectedCategory);
+  }, [scenarios, selectedCategory]);
+
   const selectedScenario =
     scenarios.find((s) => s.id === selectedScenarioId) ?? null;
   const replayDisabled =
@@ -44,15 +66,49 @@ export function ScenarioSelector({
   return (
     <aside className="bg-[var(--surface-panel)] border border-[var(--border-hairline)] flex flex-col">
       <div className="px-4 py-3.5 border-b border-[var(--border-hairline)]">
-        <h2 className="font-display font-semibold text-base text-[var(--ink-primary)]">
-          Bug scenarios
-        </h2>
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="font-display font-semibold text-base text-[var(--ink-primary)]">
+            Bug scenarios
+          </h2>
+          {!loading && scenarios.length > 0 && (
+            <span className="font-mono text-[11px] px-1.5 py-0.5 bg-[var(--surface-muted)] text-[var(--ink-secondary)]">
+              {filteredScenarios.length} of {scenarios.length}
+            </span>
+          )}
+        </div>
         <p className="text-xs text-[var(--ink-secondary)] mt-0.5">
           Deterministic Java 21 failures verified against their original unit tests.
         </p>
+
+        {categories.length > 1 && (
+          <div
+            role="group"
+            aria-label="Filter by bug category"
+            className="mt-2.5 flex flex-wrap gap-1.5"
+          >
+            {categories.map((cat) => {
+              const active = cat === selectedCategory;
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setSelectedCategory(cat)}
+                  className={`px-2 py-0.5 text-[11px] font-mono border transition-colors cursor-pointer ${
+                    active
+                      ? "bg-[var(--ink-primary)] text-white border-[var(--ink-primary)]"
+                      : "bg-[var(--surface-canvas)] text-[var(--ink-secondary)] border-[var(--border-hairline)] hover:text-[var(--ink-primary)]"
+                  }`}
+                >
+                  {cat}
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
-      <div className="p-3 flex-1">
+      <div className="p-3 flex-1 max-h-[430px] overflow-y-auto">
         {loading ? (
           <div className="space-y-2" aria-busy="true" aria-label="Loading scenarios">
             {[0, 1, 2, 3].map((idx) => (
@@ -78,7 +134,7 @@ export function ScenarioSelector({
           </div>
         ) : (
           <div role="radiogroup" aria-label="Incident scenarios" className="space-y-2">
-            {scenarios.map((scenario) => {
+            {filteredScenarios.map((scenario) => {
               const selected = scenario.id === selectedScenarioId;
               return (
                 <button
@@ -97,8 +153,8 @@ export function ScenarioSelector({
                     <span className="font-display font-semibold text-sm text-[var(--ink-primary)] leading-snug">
                       {scenario.title}
                     </span>
-                    <span className="shrink-0 font-mono text-[11px] px-1.5 py-0.5 bg-[var(--surface-muted)] text-[var(--ink-secondary)]">
-                      {scenario.language}
+                    <span className="shrink-0 font-mono text-[10px] px-1.5 py-0.5 bg-[var(--surface-muted)] text-[var(--ink-secondary)]">
+                      {scenario.category ?? scenario.language}
                     </span>
                   </div>
                   <p className="text-xs text-[var(--ink-secondary)] mt-1.5 leading-relaxed">

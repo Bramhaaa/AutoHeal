@@ -6,6 +6,7 @@ public record ScenarioDefinition(
     String id,
     String title,
     String description,
+    String category,
     String language,
     String branch,
     String oracleTestClass,
@@ -15,6 +16,7 @@ public record ScenarioDefinition(
     Objects.requireNonNull(id, "id must not be null");
     Objects.requireNonNull(title, "title must not be null");
     Objects.requireNonNull(description, "description must not be null");
+    Objects.requireNonNull(category, "category must not be null");
     Objects.requireNonNull(language, "language must not be null");
     Objects.requireNonNull(branch, "branch must not be null");
     Objects.requireNonNull(oracleTestClass, "oracleTestClass must not be null");

@@ -51,12 +51,13 @@ class IncidentApiTest {
   }
 
   @Test
-  void listsAllFourScenarios() throws Exception {
+  void listsAllNineteenScenariosWithCategories() throws Exception {
     mockMvc
         .perform(get("/api/v1/scenarios"))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$", hasSize(4)))
+        .andExpect(jsonPath("$", hasSize(19)))
         .andExpect(jsonPath("$[0].id", is("payment-npe-01")))
+        .andExpect(jsonPath("$[0].category", is("Null Safety")))
         .andExpect(jsonPath("$[0].language", is("Java 21")));
   }
 

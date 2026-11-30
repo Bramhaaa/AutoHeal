@@ -5,6 +5,7 @@ const MOCK_SCENARIOS = [
     id: "payment-npe-01",
     title: "Payment Service NullPointerException",
     description: "Missing null check on optional discount payload in checkout calculation.",
+    category: "Null Safety",
     language: "Java 21",
     replayAvailable: true,
   },
@@ -12,6 +13,7 @@ const MOCK_SCENARIOS = [
     id: "pagination-offbyone-02",
     title: "Off-by-One Pagination Bug",
     description: "Boundary condition error returns incorrect page slice for final page.",
+    category: "Boundary",
     language: "Java 21",
     replayAvailable: true,
   },
@@ -19,6 +21,7 @@ const MOCK_SCENARIOS = [
     id: "inventory-race-03",
     title: "Concurrency Race Condition",
     description: "Unsynchronized inventory decrement drops updates under concurrent threads.",
+    category: "Concurrency",
     language: "Java 21",
     replayAvailable: false,
   },
@@ -26,6 +29,7 @@ const MOCK_SCENARIOS = [
     id: "order-jpql-04",
     title: "Repository Query Typo",
     description: "Broken JPQL field reference fails H2 repository query test.",
+    category: "JPA / SQL",
     language: "Java 21",
     replayAvailable: false,
   },
@@ -74,6 +78,37 @@ function buildSseBody(): string {
       stage: "AGENT_PATCHING",
       type: "STAGE_UPDATE",
       payload: { maxAttempts: 3 },
+    },
+    {
+      eventId: 41,
+      timestamp: "2026-12-01T10:15:09Z",
+      stage: "AGENT_PATCHING",
+      type: "TOOL_CALL",
+      payload: {
+        attempt: 1,
+        step: 1,
+        tool: "read_file",
+        summary: "src/main/java/com/autoheal/demo/payment/PaymentService.java (lines 1-40)",
+        latencyMs: 180,
+      },
+    },
+    {
+      eventId: 42,
+      timestamp: "2026-12-01T10:15:10Z",
+      stage: "AGENT_PATCHING",
+      type: "PATCH_PROPOSED",
+      payload: {
+        attempt: 1,
+        rootCauseSummary: "Added null guard for optional discount payload.",
+        files: ["src/main/java/com/autoheal/demo/payment/PaymentService.java"],
+      },
+    },
+    {
+      eventId: 43,
+      timestamp: "2026-12-01T10:15:11Z",
+      stage: "SANDBOX_VERIFY",
+      type: "STAGE_UPDATE",
+      payload: { phase: "verify_start", attempt: 1 },
     },
     {
       eventId: 5,
@@ -218,11 +253,21 @@ test("Playground streams SSE events, renders verified diff, and navigates to Ben
   await page.getByRole("button", { name: "Simulate crash" }).click();
 
   await expect(page.getByTestId("run-summary")).toBeVisible();
-  await expect(page.getByText("Added null guard for optional discount payload.")).toBeVisible();
+  await expect(
+    page.getByTestId("run-summary").getByText("Added null guard for optional discount payload."),
+  ).toBeVisible();
   await expect(page.getByRole("link", { name: "Open GitHub Draft PR" })).toHaveAttribute(
     "href",
     "https://github.com/example/autoheal-demo-service/pull/42",
   );
+
+  // Switch to Activity timeline and confirm narrated tool calls & verification cards
+  await page.getByRole("tab", { name: /Activity timeline/ }).click();
+  await expect(page.getByTestId("activity-timeline")).toContainText("Agent read file");
+  await expect(page.getByTestId("activity-timeline")).toContainText(
+    "Test Integrity Policy passed",
+  );
+  await expect(page.getByTestId("live-narration")).toContainText("Completed");
 
   // Switch back to Live terminal to confirm RED -> GREEN Maven lines streamed
   await page.getByRole("tab", { name: "Live terminal" }).click();

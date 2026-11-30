@@ -30,6 +30,7 @@ public class ScenarioController {
                     s.id(),
                     s.title(),
                     s.description(),
+                    s.category(),
                     s.language(),
                     orchestratorService.isReplayAvailable(s.id())))
         .toList();

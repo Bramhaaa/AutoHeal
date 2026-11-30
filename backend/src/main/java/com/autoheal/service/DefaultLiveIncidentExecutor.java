@@ -4,6 +4,7 @@ import com.autoheal.domain.AttemptRecord;
 import com.autoheal.domain.DistilledLog;
 import com.autoheal.domain.GitHubActionsLogClient;
 import com.autoheal.domain.HealingContext;
+import com.autoheal.domain.HealingProgressListener;
 import com.autoheal.domain.HealingResult;
 import com.autoheal.domain.IncidentAttempt;
 import com.autoheal.domain.IncidentEventType;
@@ -149,33 +150,57 @@ public class DefaultLiveIncidentExecutor implements LiveIncidentExecutor {
       incidentRepository.updateRunStatus(runId, IncidentStatus.DISTILLING);
       DistilledLog distilled = logDistiller.distill(rawLog);
       String recentDiffs = workspaceManager.readRecentDiffs(workspace.directory(), 3);
+      List<IncidentMemoryEntry> historicalMatches =
+          incidentMemoryService.retrieveSimilar(distilled.summary(), originBugId, true);
+
+      List<String> failingTestNames =
+          baselineReport.failingTests().stream()
+              .map(tc -> tc.className() + "#" + tc.methodName())
+              .sorted()
+              .limit(5)
+              .toList();
+      Map<String, Object> distilledPayload = new LinkedHashMap<>();
+      distilledPayload.put("phase", "distilled");
+      distilledPayload.put("reductionPercent", distilled.reductionPercent());
+      distilledPayload.put("originalChars", distilled.rawLength());
+      distilledPayload.put("distilledChars", distilled.distilledLength());
+      distilledPayload.put("baselineTestsRun", baselineReport.totalTests());
+      distilledPayload.put(
+          "baselineTestsFailed", baselineReport.failures() + baselineReport.errors());
+      distilledPayload.put("baselineDurationMs", baselineSandbox.durationMs());
+      distilledPayload.put("failingTests", failingTestNames);
+      distilledPayload.put("ragMatches", historicalMatches.size());
       eventStreamService.publish(
-          runId,
-          IncidentStage.LOG_DISTILLED,
-          IncidentEventType.STAGE_UPDATE,
-          Map.of("reductionPercent", distilled.reductionPercent()));
+          runId, IncidentStage.LOG_DISTILLED, IncidentEventType.STAGE_UPDATE, distilledPayload);
 
       incidentRepository.updateRunStatus(runId, IncidentStatus.PATCHING);
       eventStreamService.publish(
           runId,
           IncidentStage.AGENT_PATCHING,
           IncidentEventType.STAGE_UPDATE,
-          Map.of("maxAttempts", AgenticHealingService.MAX_ATTEMPTS));
+          Map.of(
+              "phase",
+              "patching_start",
+              "maxAttempts",
+              AgenticHealingService.MAX_ATTEMPTS,
+              "ragMatches",
+              historicalMatches.size()));
 
-      List<IncidentMemoryEntry> historicalMatches =
-          incidentMemoryService.retrieveSimilar(distilled.summary(), originBugId, true);
       HealingContext context =
           new HealingContext(
               workspace.directory(), distilled, baselineReport, recentDiffs, historicalMatches);
+      HealingProgressListener progressListener = createProgressListener(runId);
       HealingResult result =
           healingService.heal(
               context,
+              AgenticHealingService.MAX_ATTEMPTS,
               line ->
                   eventStreamService.publish(
                       runId,
                       IncidentStage.SANDBOX_VERIFY,
                       IncidentEventType.LOG_LINE,
-                      Map.of("message", line, "phase", "verify")));
+                      Map.of("message", line, "phase", "verify")),
+              progressListener);
 
       persistMetricsAndAttempts(runId, result);
       long durationMs = Math.max(0L, System.currentTimeMillis() - startedMs);
@@ -184,6 +209,11 @@ public class DefaultLiveIncidentExecutor implements LiveIncidentExecutor {
         incidentMemoryService.recordVerifiedResolution(
             originBugId, distilled.summary(), result.rootCauseSummary());
         incidentRepository.updateRunStatus(runId, IncidentStatus.OPENING_PR);
+        eventStreamService.publish(
+            runId,
+            IncidentStage.PR_OPENED,
+            IncidentEventType.STAGE_UPDATE,
+            Map.of("phase", "opening_pr", "repo", repoName));
         Optional<PullRequestResult> draftPr =
             draftPullRequestService.openDraftPr(
                 runId,
@@ -242,6 +272,85 @@ public class DefaultLiveIncidentExecutor implements LiveIncidentExecutor {
     }
   }
 
+  private HealingProgressListener createProgressListener(UUID runId) {
+    return new HealingProgressListener() {
+      @Override
+      public void onAttemptStarted(int attemptNo, int maxAttempts) {
+        eventStreamService.publish(
+            runId,
+            IncidentStage.AGENT_PATCHING,
+            IncidentEventType.STAGE_UPDATE,
+            Map.of(
+                "phase", "attempt_start",
+                "attempt", attemptNo,
+                "maxAttempts", maxAttempts));
+      }
+
+      @Override
+      public void onToolCall(
+          int attemptNo, int stepNo, String toolName, String summary, long latencyMs) {
+        eventStreamService.publish(
+            runId,
+            IncidentStage.AGENT_PATCHING,
+            IncidentEventType.TOOL_CALL,
+            Map.of(
+                "attempt", attemptNo,
+                "step", stepNo,
+                "tool", toolName,
+                "summary", summary,
+                "latencyMs", latencyMs));
+      }
+
+      @Override
+      public void onPatchProposed(
+          int attemptNo, String rootCauseSummary, List<String> touchedFiles) {
+        eventStreamService.publish(
+            runId,
+            IncidentStage.AGENT_PATCHING,
+            IncidentEventType.PATCH_PROPOSED,
+            Map.of(
+                "attempt", attemptNo,
+                "rootCauseSummary", rootCauseSummary,
+                "files", touchedFiles));
+      }
+
+      @Override
+      public void onPatchRejected(int attemptNo, String reason, String detail) {
+        eventStreamService.publish(
+            runId,
+            IncidentStage.AGENT_PATCHING,
+            IncidentEventType.PATCH_REJECTED,
+            Map.of(
+                "attempt", attemptNo,
+                "reason", reason,
+                "detail", detail == null ? "" : detail));
+      }
+
+      @Override
+      public void onSandboxVerifyStarted(int attemptNo) {
+        eventStreamService.publish(
+            runId,
+            IncidentStage.SANDBOX_VERIFY,
+            IncidentEventType.STAGE_UPDATE,
+            Map.of("phase", "verify_start", "attempt", attemptNo));
+      }
+
+      @Override
+      public void onAttemptCompleted(AttemptRecord attempt) {
+        eventStreamService.publish(
+            runId,
+            IncidentStage.SANDBOX_VERIFY,
+            IncidentEventType.ATTEMPT_RESULT,
+            Map.of(
+                "attempt", attempt.attemptNo(),
+                "outcome", attempt.outcome().name(),
+                "testsRun", attempt.testsRun(),
+                "testsFailed", attempt.testsFailed(),
+                "durationMs", attempt.sandboxDurationMs()));
+      }
+    };
+  }
+
   private void persistMetricsAndAttempts(UUID runId, HealingResult result) {
     Instant now = Instant.now();
     for (AttemptRecord attempt : result.attempts()) {
@@ -256,15 +365,6 @@ public class DefaultLiveIncidentExecutor implements LiveIncidentExecutor {
               attempt.testsFailed(),
               attempt.sandboxDurationMs(),
               now));
-      eventStreamService.publish(
-          runId,
-          IncidentStage.SANDBOX_VERIFY,
-          IncidentEventType.ATTEMPT_RESULT,
-          Map.of(
-              "attempt", attempt.attemptNo(),
-              "outcome", attempt.outcome().name(),
-              "testsRun", attempt.testsRun(),
-              "testsFailed", attempt.testsFailed()));
     }
     for (LlmUsage usage : result.llmCalls()) {
       incidentRepository.saveLlmCall(

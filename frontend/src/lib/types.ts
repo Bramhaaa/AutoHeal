@@ -45,6 +45,7 @@ export interface ScenarioResponse {
   id: string;
   title: string;
   description: string;
+  category?: string;
   language: string;
   replayAvailable: boolean;
 }

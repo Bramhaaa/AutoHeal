@@ -3,8 +3,10 @@ package com.autoheal.service;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.autoheal.domain.AttemptOutcome;
+import com.autoheal.domain.AttemptRecord;
 import com.autoheal.domain.DistilledLog;
 import com.autoheal.domain.HealingContext;
+import com.autoheal.domain.HealingProgressListener;
 import com.autoheal.domain.HealingResult;
 import com.autoheal.domain.LlmClient;
 import com.autoheal.domain.LlmMessage;
@@ -272,6 +274,83 @@ class AgenticHealingServiceTest {
     assertThat(result.attempts())
         .hasSize(3)
         .allMatch(a -> a.outcome() == AttemptOutcome.TOOL_LIMIT_EXCEEDED);
+  }
+
+  @Test
+  void emitsLiveProgressEventsAcrossToolsPatchAndVerification() {
+    ScriptedLlmClient llm =
+        new ScriptedLlmClient(
+            List.of(
+                turn(
+                    new LlmToolCall.ReadFileCall(
+                        "src/main/java/com/demo/PaymentService.java", 1, 20),
+                    150,
+                    30,
+                    "0.000150"),
+                turn(
+                    new LlmToolCall.ProposePatchCall(
+                        new PatchProposal(
+                            List.of(
+                                new SearchReplaceEdit(
+                                    "src/main/java/com/demo/PaymentService.java",
+                                    "return 100 - discount;",
+                                    "return 100 - (discount == null ? 0 : discount);")),
+                            List.of(),
+                            "Guard against null discount")),
+                    200,
+                    60,
+                    "0.000250")));
+
+    SandboxRunner passingSandbox =
+        (request, onLine) -> {
+          onLine.accept("[INFO] BUILD SUCCESS");
+          writeSurefireReport(request.workspaceDir(), 2, 0, 0, true);
+          return new SandboxResult(0, false, 1200L, List.of("[INFO] BUILD SUCCESS"));
+        };
+
+    List<String> events = new ArrayList<>();
+    HealingProgressListener listener =
+        new HealingProgressListener() {
+          @Override
+          public void onAttemptStarted(int attemptNo, int maxAttempts) {
+            events.add("ATTEMPT_START:" + attemptNo + "/" + maxAttempts);
+          }
+
+          @Override
+          public void onToolCall(
+              int attemptNo, int stepNo, String toolName, String summary, long latencyMs) {
+            events.add("TOOL:" + toolName + ":" + summary);
+          }
+
+          @Override
+          public void onPatchProposed(
+              int attemptNo, String rootCauseSummary, List<String> touchedFiles) {
+            events.add("PATCH:" + rootCauseSummary + ":" + String.join(",", touchedFiles));
+          }
+
+          @Override
+          public void onSandboxVerifyStarted(int attemptNo) {
+            events.add("VERIFY_START:" + attemptNo);
+          }
+
+          @Override
+          public void onAttemptCompleted(AttemptRecord attempt) {
+            events.add("ATTEMPT_DONE:" + attempt.attemptNo() + ":" + attempt.outcome());
+          }
+        };
+
+    HealingResult result =
+        createService(llm, passingSandbox)
+            .heal(context, AgenticHealingService.MAX_ATTEMPTS, line -> {}, listener);
+
+    assertThat(result.succeeded()).isTrue();
+    assertThat(events)
+        .containsExactly(
+            "ATTEMPT_START:1/3",
+            "TOOL:read_file:src/main/java/com/demo/PaymentService.java (lines 1-20)",
+            "PATCH:Guard against null discount:src/main/java/com/demo/PaymentService.java",
+            "VERIFY_START:1",
+            "ATTEMPT_DONE:1:VERIFIED");
   }
 
   private AgenticHealingService createService(LlmClient llm, SandboxRunner sandboxRunner) {

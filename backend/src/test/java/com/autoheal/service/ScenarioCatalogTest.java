@@ -15,15 +15,31 @@ class ScenarioCatalogTest {
   private final ScenarioCatalog catalog = new ScenarioCatalog();
 
   @Test
-  void listsAllFourDeterministicDemoScenarios() {
+  void listsAllNineteenDeterministicDemoScenariosAcrossCategories() {
     List<ScenarioDefinition> scenarios = catalog.listAll();
 
+    assertThat(scenarios).hasSize(19);
     assertThat(scenarios)
         .extracting(ScenarioDefinition::id)
-        .containsExactly(
-            "payment-npe-01", "pagination-off-by-one-02", "inventory-race-03", "jpql-typo-04");
-    assertThat(scenarios).allSatisfy(s -> assertThat(s.branch()).isEqualTo("scenario/" + s.id()));
-    assertThat(scenarios).allSatisfy(s -> assertThat(s.language()).isEqualTo("Java 21"));
+        .contains(
+            "payment-npe-01",
+            "pagination-off-by-one-02",
+            "inventory-race-03",
+            "jpql-typo-04",
+            "eval-npe-01",
+            "eval-boundary-04",
+            "eval-concurrency-07",
+            "eval-jpa-09",
+            "eval-serialization-11",
+            "eval-validation-13",
+            "eval-logic-15");
+    assertThat(scenarios)
+        .allSatisfy(
+            s -> {
+              assertThat(s.language()).isEqualTo("Java 21");
+              assertThat(s.category()).isNotBlank();
+              assertThat(s.branch()).matches("^(scenario|eval)/[a-z0-9-]+$");
+            });
   }
 
   @Test

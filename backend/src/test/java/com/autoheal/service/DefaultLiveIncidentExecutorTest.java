@@ -3,6 +3,7 @@ package com.autoheal.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -70,13 +71,22 @@ class DefaultLiveIncidentExecutorTest {
     AttemptRecord verified =
         new AttemptRecord(1, AttemptOutcome.VERIFIED, "--- diff ---", 0, 5, 0, 8000L, "Verified");
     LlmUsage usage = new LlmUsage("gemini-2.5-flash", 900, 180, new BigDecimal("0.000243"), 410L);
-    when(healingService.heal(any(), any()))
-        .thenReturn(
-            HealingResult.succeeded(
-                "Added null guard for discount",
-                "--- diff ---",
-                List.of(verified),
-                List.of(usage)));
+    when(healingService.heal(any(), anyInt(), any(), any()))
+        .thenAnswer(
+            inv -> {
+              com.autoheal.domain.HealingProgressListener listener = inv.getArgument(3);
+              listener.onAttemptStarted(1, 3);
+              listener.onToolCall(1, 1, "read_file", "PaymentService.java (lines 1-40)", 220L);
+              listener.onPatchProposed(
+                  1, "Added null guard for discount", List.of("PaymentService.java"));
+              listener.onSandboxVerifyStarted(1);
+              listener.onAttemptCompleted(verified);
+              return HealingResult.succeeded(
+                  "Added null guard for discount",
+                  "--- diff ---",
+                  List.of(verified),
+                  List.of(usage));
+            });
 
     IncidentMemoryService memoryService = mock(IncidentMemoryService.class);
     DraftPullRequestService draftPrService = mock(DraftPullRequestService.class);
@@ -121,6 +131,9 @@ class DefaultLiveIncidentExecutorTest {
     assertThat(repo.savedAttempts).hasSize(1);
     assertThat(repo.savedLlmCalls).hasSize(1);
     assertThat(repo.events)
+        .anyMatch(e -> e.eventType() == IncidentEventType.TOOL_CALL)
+        .anyMatch(e -> e.eventType() == IncidentEventType.PATCH_PROPOSED)
+        .anyMatch(e -> e.eventType() == IncidentEventType.ATTEMPT_RESULT)
         .anyMatch(
             e ->
                 e.eventType() == IncidentEventType.COMPLETED
@@ -161,7 +174,7 @@ class DefaultLiveIncidentExecutorTest {
                 3, 1, 0, 0, Set.of(), Set.of(new TestCaseId("PaymentServiceTest", "testNull"))));
     AttemptRecord verified =
         new AttemptRecord(1, AttemptOutcome.VERIFIED, "--- diff ---", 0, 3, 0, 5000L, "Verified");
-    when(healingService.heal(any(), any()))
+    when(healingService.heal(any(), anyInt(), any(), any()))
         .thenReturn(
             HealingResult.succeeded("Fixed NPE", "--- diff ---", List.of(verified), List.of()));
 
@@ -209,7 +222,7 @@ class DefaultLiveIncidentExecutorTest {
         .thenReturn(new SandboxResult(1, false, 1200L, List.of("Test failure")));
     when(surefireParser.parse(tempDir))
         .thenReturn(new TestSuiteReport(5, 1, 0, 0, Set.of(), Set.of()));
-    when(healingService.heal(any(), any()))
+    when(healingService.heal(any(), anyInt(), any(), any()))
         .thenReturn(HealingResult.failed("MAX_ATTEMPTS", List.of(), List.of()));
 
     IncidentMemoryService memoryService = mock(IncidentMemoryService.class);

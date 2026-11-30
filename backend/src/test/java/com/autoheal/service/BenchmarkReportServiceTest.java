@@ -122,4 +122,65 @@ class BenchmarkReportServiceTest {
     assertThat(saved.configJson()).contains("\"maxAttempts\":3");
     assertThat(saved.resultsJson()).contains("\"totalBugs\":25");
   }
+
+  @Test
+  void seedIfEmptyPersistsReportWhenRepositoryHasNone() {
+    BenchmarkReportRepository repository = mock(BenchmarkReportRepository.class);
+    when(repository.findLatest()).thenReturn(Optional.empty());
+    when(repository.save(eq("gemini-2.5-flash"), any(), any(), any()))
+        .thenAnswer(
+            inv ->
+                new BenchmarkReport(
+                    1L,
+                    inv.getArgument(0),
+                    inv.getArgument(1),
+                    inv.getArgument(2),
+                    inv.getArgument(3)));
+
+    BenchmarkReportService service = new BenchmarkReportService(repository, objectMapper);
+    BenchmarkSummary summary =
+        new BenchmarkSummary(
+            "2026-11-29-gemini-2.5-flash",
+            Instant.parse("2026-11-29T12:46:00Z"),
+            13,
+            0.7692,
+            0.8462,
+            27809L,
+            47621L,
+            new BigDecimal("0.001970"),
+            List.of(),
+            List.of());
+
+    boolean seeded = service.seedIfEmpty("gemini-2.5-flash", Map.of("seeded", true), summary);
+
+    assertThat(seeded).isTrue();
+  }
+
+  @Test
+  void seedIfEmptySkipsWhenReportAlreadyExists() {
+    BenchmarkReportRepository repository = mock(BenchmarkReportRepository.class);
+    when(repository.findLatest())
+        .thenReturn(
+            Optional.of(
+                new BenchmarkReport(
+                    5L, "gemini-2.5-flash", "{}", "{}", Instant.parse("2026-11-29T12:00:00Z"))));
+
+    BenchmarkReportService service = new BenchmarkReportService(repository, objectMapper);
+    BenchmarkSummary summary =
+        new BenchmarkSummary(
+            "2026-11-29-gemini-2.5-flash",
+            Instant.parse("2026-11-29T12:46:00Z"),
+            13,
+            0.7692,
+            0.8462,
+            27809L,
+            47621L,
+            new BigDecimal("0.001970"),
+            List.of(),
+            List.of());
+
+    boolean seeded = service.seedIfEmpty("gemini-2.5-flash", Map.of("seeded", true), summary);
+
+    assertThat(seeded).isFalse();
+  }
 }
