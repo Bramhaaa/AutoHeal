@@ -4,6 +4,7 @@
 
 **Autonomous CI/CD Incident Triage & Self-Healing System with Deterministic Docker Verification**
 
+[![Live Playground](https://img.shields.io/badge/Live%20Playground-auto--heal--lime.vercel.app-0EA5E9?style=flat-square&logo=vercel&logoColor=white)](https://auto-heal-lime.vercel.app)
 [![Java 21](https://img.shields.io/badge/Java-21-ED8B00?style=flat-square&logo=openjdk&logoColor=white)](https://openjdk.org/projects/jdk/21/)
 [![Spring Boot 3.4](https://img.shields.io/badge/Spring%20Boot-3.4.3-6DB33F?style=flat-square&logo=springboot&logoColor=white)](https://spring.io/projects/spring-boot)
 [![Next.js 15](https://img.shields.io/badge/Next.js-15-000000?style=flat-square&logo=nextdotjs&logoColor=white)](https://nextjs.org/)
@@ -12,6 +13,7 @@
 [![Tests](https://img.shields.io/badge/Tests-130%20Backend%20%2B%20Playwright%20E2E-16A34A?style=flat-square)](#quality-gates)
 
 <p>
+  <a href="https://auto-heal-lime.vercel.app"><strong>Live Demo</strong></a> •
   <a href="#architecture">Architecture</a> •
   <a href="#security--verification-invariants">Security Model</a> •
   <a href="#live-incident-playground">Playground</a> •
@@ -90,6 +92,8 @@ com.autoheal.api      ──▶  com.autoheal.service  ──▶  com.autoheal.d
 ---
 
 ## Live Incident Playground
+
+**Try it live:** [auto-heal-lime.vercel.app](https://auto-heal-lime.vercel.app) (backed by the live Azure VM API at `https://autoheal-bramha.duckdns.org`).
 
 Four deterministic Java 21 / Spring Boot bug scenarios live in [`demo-service/`](demo-service/):
 

@@ -28,3 +28,6 @@ test-results/
 runs/
 .autoheal-dev/
 *.tmp
+
+
+*.pem
