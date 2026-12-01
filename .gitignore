@@ -31,3 +31,6 @@ runs/
 
 
 *.pem
+
+# Local study & interview notes
+docs/
